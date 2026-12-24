@@ -83,6 +83,14 @@ def make_paper(db, data, filename, collection_id=None, **overrides):
     digest = hashlib.sha256(data).hexdigest()
     if db.scalar(select(Paper.id).where(Paper.digest == digest)):
         raise ValueError("This PDF is already in your library.")
+    paper = build_paper(data, filename, digest, collection_id, **overrides)
+    db.add(paper)
+    db.flush()
+    return paper
+
+
+def build_paper(data, filename, digest, collection_id=None, **overrides):
+    """Extract and split both uploaded papers and read-only examples."""
     metadata, pages = read_pdf(data, filename)
     metadata.update(overrides)
     paper = Paper(**metadata, pdf=data, size=len(data), digest=digest,
@@ -94,6 +102,4 @@ def make_paper(db, data, filename, collection_id=None, **overrides):
     for i, (page, text) in enumerate(parts):
         paper.chunks.append(Chunk(position=i, page=page, text=text,
                                   vector=vectors[i].tobytes(), model=MODEL))
-    db.add(paper)
-    db.flush()
     return paper

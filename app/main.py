@@ -18,7 +18,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as Database
 
-from . import analysis, config, metrics, overview, retrieval, schemas
+from . import analysis, config, metrics, overview, retrieval, samples, schemas
 from .database import Base, Chunk, Collection, Paper, Run, Session, Setting, engine, get_db
 from .examples import import_examples
 from .ingest import make_paper
@@ -46,6 +46,7 @@ async def lifespan(app):
             db.add(Setting(key="daily-ai", value="0:0"))
             db.commit()
         app.state.index = retrieval.open_index(db)
+    app.state.samples = samples.load(app.state.index) if config.PUBLIC_GUESTS else {}
     app.state.upload_lock = asyncio.Lock()
     app.state.next_cleanup = 0
     yield
@@ -116,10 +117,15 @@ def require(db, table, item_id):
     return item
 
 
+def read_paper(db, key):
+    # Only read routes use this lookup. Edits and deletes require an owned SQL row.
+    return app.state.samples.get(key) or require(db, Paper, key)
+
+
 def selected_papers(db, ids):
     if len(set(ids)) != len(ids):
         raise HTTPException(422, "Select different papers.")
-    papers = [require(db, Paper, key) for key in ids] if ids else db.scalars(select(Paper)).all()
+    papers = [read_paper(db, key) for key in ids] if ids else db.scalars(select(Paper)).all()
     if not papers:
         raise HTTPException(422, "Upload a paper first.")
     return papers
@@ -131,6 +137,7 @@ def library(db: DB):
     collections = db.scalars(select(Collection).order_by(Collection.created))
     return {
         "papers": [schemas.PaperView.model_validate(p) for p in papers],
+        "samples": [samples.describe(p) for p in app.state.samples.values()],
         "collections": [schemas.CollectionView.model_validate(c) for c in collections],
         "settings": {
             "guest": config.PUBLIC_GUESTS,
@@ -153,11 +160,14 @@ def clear_guest_workspace(db: DB, response: Response):
 
 
 @app.get("/api/search")
-def search(db: DB, q: str):
+def search(db: DB, q: str, sample: bool = False):
     # Full text hits supplement title, author and year matches in the browser.
     query = q.strip().lower()[:200]
     if not query:
         return []
+    if sample:
+        return [paper.id for paper in app.state.samples.values()
+                if any(query in chunk.text.lower() for chunk in paper.chunks)]
     return db.scalars(select(Chunk.paper_id).where(
         func.lower(Chunk.text).contains(query, autoescape=True)).distinct()).all()
 
@@ -235,7 +245,7 @@ def edit_paper(key: str, form: schemas.PaperEdit, db: DB):
 
 @app.get("/api/papers/{key}/pdf")
 def pdf(key: str, db: DB):
-    return Response(require(db, Paper, key).pdf, media_type="application/pdf",
+    return Response(read_paper(db, key).pdf, media_type="application/pdf",
                     headers={"Content-Disposition": f'inline; filename="{key}.pdf"',
                              "X-Content-Type-Options": "nosniff"})
 
@@ -278,7 +288,7 @@ def chat(form: schemas.Chat, db: DB):
 
 @app.post("/api/papers/{key}/summary")
 def summary(key: str, db: DB):
-    paper = require(db, Paper, key)
+    paper = read_paper(db, key)
     if config.PUBLIC_GUESTS:
         guests.reserve_ai(db)
     return analysis.summarize(paper)

@@ -4,4 +4,9 @@
 !app/*.py
 !static/
 !static/*
+!output/
+!output/pdf/
+!output/pdf/D19-1410.pdf
+!output/pdf/2020.emnlp-main.550.pdf
+!output/pdf/2021.eacl-main.74.pdf
 **/__pycache__

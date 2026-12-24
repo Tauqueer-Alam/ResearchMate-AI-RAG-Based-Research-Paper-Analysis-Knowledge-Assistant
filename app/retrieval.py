@@ -100,7 +100,11 @@ def diverse_results(candidates, scores, limit):
 
 def retrieve(db, client, papers, question, history, limit=6):
     titles = {p.id: p.title for p in papers}
-    chunks = db.scalars(select(Chunk).where(Chunk.paper_id.in_(titles))).all()
+    # Sample PDFs are shared in memory. Uploaded chunks stay in the scoped database.
+    uploads = [p.id for p in papers if not p.id.startswith("sample-")]
+    chunks = [c for p in papers if p.id.startswith("sample-") for c in p.chunks]
+    if uploads:
+        chunks.extend(db.scalars(select(Chunk).where(Chunk.paper_id.in_(uploads))))
     if not chunks:
         return []
     tokenized = [words(c.text) for c in chunks]

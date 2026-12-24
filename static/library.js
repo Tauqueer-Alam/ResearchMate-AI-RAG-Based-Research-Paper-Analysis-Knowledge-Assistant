@@ -6,15 +6,22 @@ import {
 let sort = 'Newest added'
 let view = localStorage.view || 'list'
 let starred = false
+let sampleTab = null
 let year = ''
 let visible = []
 let searchTimer
 let searchId = 0
 
+// Start visitors on the demo until they upload their own PDFs.
+export function showingSamples() {
+  return !state.folder && state.samples.length > 0 && (sampleTab ?? !state.papers.length)
+}
+
 export function resetFilters() {
   state.folder = null
   year = ''
   starred = false
+  sampleTab = null
   $('#search').value = ''
   state.selected.clear()
 }
@@ -42,13 +49,14 @@ function toolbar(papers) {
   const n = state.selected.size
   if (n) return `<div class="toolbar selection">
     <div class="row">${iconButton('deselect', 'X', 'Clear selection')}<strong>${n} selected</strong></div>
-    <div class="row">${button('move', 'FolderInput', 'Move')}
+    <div class="row">${showingSamples() ? '' : button('move', 'FolderInput', 'Move')}
       ${button('compare-selected', 'Columns2', 'Compare')}
       ${button('ask', 'Sparkles', 'Ask AI', 'btn primary')}</div></div>`
   return `<div class="toolbar">
     <div class="tabs">
-      <button class="${!starred ? 'current' : ''}" data-action="all">All papers <span>${papers.length}</span></button>
+      <button class="${!starred && !showingSamples() ? 'current' : ''}" data-action="all">${state.samples.length && !state.folder ? 'My papers' : 'All papers'} <span>${showingSamples() ? state.papers.length : papers.length}</span></button>
       <button class="${starred ? 'current' : ''}" data-action="starred">${icon('Star', 16)}Starred</button>
+      ${state.samples.length && !state.folder ? `<button class="${showingSamples() ? 'current' : ''}" data-action="samples">Samples <span>${state.samples.length}</span></button>` : ''}
     </div>
     <div class="tools row">
       ${button('filter', 'SlidersHorizontal', year || 'Filter', 'btn' + (year ? ' tinted' : ''))}
@@ -65,6 +73,12 @@ function badge(id) {
   return c ? `<span class="badge ${c.color}"><span></span><b class="truncate">${esc(c.name)}</b></span>` : '<span class="muted">Unfiled</span>'
 }
 
+function paperBadge(p) {
+  if (!p.sample) return badge(p.collection_id)
+  const colors = { Embeddings: 'purple', Retrieval: 'blue', Generation: 'teal' }
+  return `<span class="badge ${colors[p.sample.topic]}"><span></span><b>${esc(p.sample.topic)}</b></span>`
+}
+
 function paperRow(p) {
   const on = state.selected.has(p.id)
   const star = p.starred ? 'Remove star' : 'Star paper'
@@ -74,10 +88,11 @@ function paperRow(p) {
       ${fileIcon}<span><strong>${esc(p.title)}</strong>
       <small>${esc(p.authors || 'Unknown author')}<span class="mobile-year"> · ${p.year || '—'}</span></small></span>
     </button>
-    <div class="category">${badge(p.collection_id)}</div>
+    <div class="category">${paperBadge(p)}</div>
     <span class="year">${p.year || '—'}</span>
     <span class="pages">${p.pages}</span>
-    <button class="icon-btn star ${p.starred ? 'gold' : ''}" aria-label="${star}" title="${star}" data-action="star" data-id="${p.id}">${icon('Star', 18)}</button>
+    ${p.sample ? iconButton('ask-one', 'MessagesSquare', 'Chat with sample', p.id) :
+      `<button class="icon-btn star ${p.starred ? 'gold' : ''}" aria-label="${star}" title="${star}" data-action="star" data-id="${p.id}">${icon('Star', 18)}</button>`}
     ${iconButton('paper-menu', 'Ellipsis', 'Paper actions', p.id)}
   </div>`
 }
@@ -99,9 +114,13 @@ function display(papers) {
   $('#paper-list').innerHTML = `<div class="${view}">
     <div class="paper headings">
       <input type="checkbox" id="select-all" aria-label="Select all visible papers" ${checked(all)}>
-      <span>Paper title</span><span class="category">Collection</span>
+      <span>Paper title</span><span class="category">${showingSamples() ? 'Topic' : 'Collection'}</span>
       <span class="year">Year</span><span class="pages">Pages</span>
-    </div>${visible.map(paperRow).join('')}</div>`
+    </div>${visible.map(paperRow).join('')}</div>
+    ${showingSamples() ? `<div class="sample-note row wrap">
+      <p>Read-only samples from the <a href="https://aclanthology.org/" target="_blank" rel="noopener">ACL Anthology</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a></p>
+      ${visible.length > 1 && !state.selected.size ? button('compare-samples', 'Columns2', 'Compare samples') : ''}
+    </div>` : ''}`
   $('#select-all').indeterminate = !all && visible.some(p => state.selected.has(p.id))
   $('#paper-list').onchange = event => {
     const el = event.target
@@ -116,17 +135,18 @@ function display(papers) {
 
 export function renderPapers() {
   const q = $('#search').value.trim().toLowerCase()
-  const papers = state.papers.filter(p => (!state.folder || p.collection_id === state.folder)
+  const samples = showingSamples()
+  const papers = (samples ? state.samples : state.papers).filter(p => (!state.folder || p.collection_id === state.folder)
     && (!year || String(p.year) === year))
   const request = ++searchId
   clearTimeout(searchTimer)
   if (!q) return display(papers)
-  const metadata = p => [p.title, p.authors, p.year, p.filename, collection(p.collection_id)?.name]
+  const metadata = p => [p.title, p.authors, p.year, p.filename, p.sample?.topic, collection(p.collection_id)?.name]
     .join(' ').toLowerCase().includes(q)
   display(papers.filter(metadata))
   searchTimer = setTimeout(async () => {
     try {
-      const ids = await api('/search?q=' + encodeURIComponent(q))
+      const ids = await api('/search?q=' + encodeURIComponent(q) + (samples ? '&sample=true' : ''))
       if (request === searchId && route() === 'library') display(papers.filter(p => metadata(p) || ids.includes(p.id)))
     } catch (error) { toast(error.message) }
   }, 250)
@@ -174,17 +194,18 @@ function paperMenu(id, anchor) {
     <a class="btn" target="_blank" href="${pdf(id)}">${icon('ExternalLink', 17)}Open PDF</a>
     ${button('summary', 'FileText', 'Summarize', 'btn', id)}
     ${button('ask-one', 'Sparkles', 'Chat with paper', 'btn', id)}
-    ${button('edit', 'Pencil', 'Edit details', 'btn', id)}
-    ${button('delete', 'Trash2', 'Delete paper', 'btn danger', id)}`)
+    ${paper(id).sample ? '' : button('edit', 'Pencil', 'Edit details', 'btn', id) +
+      button('delete', 'Trash2', 'Delete paper', 'btn danger', id)}`)
 }
 
 function details(id) {
   const p = paper(id)
   modal('Paper details', `<div class="details">
-    ${badge(p.collection_id)}<h2>${esc(p.title)}</h2><p>${esc(p.authors || 'Unknown author')} · ${p.year || 'Year unknown'} · ${p.pages} pages</p>
-    <p class="hint">${esc(p.filename)} · ${(p.size / 1048576).toFixed(2)} MB</p>
+    ${paperBadge(p)}<h2>${esc(p.title)}</h2><p>${esc(p.authors || 'Unknown author')} · ${p.year || 'Year unknown'} · ${p.pages} pages</p>
+    ${p.sample ? `<p class="hint">Unmodified sample PDF from the <a href="${esc(p.sample.source)}" target="_blank" rel="noopener">ACL Anthology</a> · © ${p.year} Association for Computational Linguistics · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a></p>`
+      : `<p class="hint">${esc(p.filename)} · ${(p.size / 1048576).toFixed(2)} MB</p>`}
     <div class="row wrap"><a class="btn" href="${pdf(id)}" target="_blank">${icon('ExternalLink', 16)}Open PDF</a>
-    ${button('edit', 'Pencil', 'Edit', 'btn', id)}
+    ${p.sample ? '' : button('edit', 'Pencil', 'Edit', 'btn', id)}
     ${button('ask-one', 'MessagesSquare', 'Chat', 'btn', id)}
     ${button('summary', 'Sparkles', 'Summarize', 'btn primary', id)}</div></div>`, 'medium')
 }
@@ -270,8 +291,13 @@ Object.assign(actions, {
       await refresh()
     })
   },
-  all() { starred = false; renderPapers() },
-  starred() { starred = true; renderPapers() },
+  all() { sampleTab = false; starred = false; year = ''; renderPapers() },
+  starred() { sampleTab = false; starred = true; year = ''; renderPapers() },
+  samples() { sampleTab = true; starred = false; year = ''; renderPapers() },
+  'compare-samples'() {
+    state.selected = new Set(visible.map(p => p.id))
+    actions['compare-selected']()
+  },
   deselect() { state.selected.clear(); renderPapers() },
   clear() { year = ''; starred = false; $('#search').value = ''; renderPapers() },
   view(id) { localStorage.view = view = id; renderPapers() },
@@ -281,7 +307,8 @@ Object.assign(actions, {
   },
   'sort-by'(id) { sort = id; renderPapers() },
   filter(id, anchor) {
-    const years = [...new Set(state.papers.map(p => p.year).filter(Boolean))].sort().reverse()
+    const source = showingSamples() ? state.samples : state.papers
+    const years = [...new Set(source.map(p => p.year).filter(Boolean))].sort().reverse()
     menu(anchor, `<small>Publication year</small>` + ['', ...years.map(String)].map(option =>
       button('year', year === option ? 'Check' : '', option || 'All years', 'btn', option)).join(''))
   },

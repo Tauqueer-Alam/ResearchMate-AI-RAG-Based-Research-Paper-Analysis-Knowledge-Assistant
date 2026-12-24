@@ -2,7 +2,7 @@ import {
   $, state, actions, api, icon, button, escapeHTML as esc, modal, form, toast, loading,
   empty, route, go, paper, pdf, checked, paperCount, fileIcon
 } from './ui.js'
-import { resetFilters } from './library.js'
+import { resetFilters, showingSamples } from './library.js'
 
 let scope = []
 let turns = []
@@ -47,9 +47,9 @@ async function summary(id) {
   if (container.isConnected) container.innerHTML = `<h2>${esc(paper(id).title)}</h2>${result(data)}`
 }
 
-function pickPapers(ids, papers = state.papers) {
+function pickPapers(ids, papers = [...state.papers, ...state.samples]) {
   return `<div class="picker">${papers.map(p => `<label><input type="checkbox" name="ids" value="${p.id}" ${checked(ids.includes(p.id))}>
-    ${fileIcon}<span>${esc(p.title)}<small>${esc(p.authors)} · ${p.year || '—'}</small></span></label>`).join('')}</div>`
+    ${fileIcon}<span>${esc(p.title)}<small>${p.sample ? 'Sample · ' : ''}${esc(p.authors)} · ${p.year || '—'}</small></span></label>`).join('')}</div>`
 }
 
 function resetChat(ids = []) {
@@ -66,6 +66,7 @@ function startChat(ids) {
 }
 
 export function chat() {
+  if (!scope.length && !state.papers.length) scope = state.samples.map(p => p.id)
   const subtitle = scope.length === 1 ? esc(paper(scope[0])?.title) : scope.length ? paperCount(scope.length) + ' selected' : 'All papers in your library'
   $('#main').innerHTML = heading('Research Chat', subtitle,
     button('scope', 'Files', 'Choose papers') + button('new-chat', 'SquarePen', 'New chat')) +
@@ -115,13 +116,15 @@ export function chat() {
 function showTurns() {
   const box = $('#messages')
   const overview = scope.length === 1 ? 'Summarize the whole PDF' : 'Summarize the selected papers'
-  const examples = [scope.length ? overview : 'What methods do the authors propose?', 'What are the main findings?', 'Which limitations are discussed?']
+  const sample = scope.length === 1 && paper(scope[0])?.sample
+  const examples = [sample?.question || (scope.length ? overview : 'What methods do the authors propose?'),
+    sample ? overview : 'What are the main findings?', 'Which limitations are discussed?']
   box.innerHTML = turns.length ? turns.map(t => `<div class="question">${esc(t.question)}</div>
     <article>${t.data ? result(t.data) : loading('Finding relevant passages…')}</article>`).join('') :
     `<div class="welcome"><span>${icon('Sparkles',30)}</span><h2>Ask your papers a question</h2>
     <p>Explore methods, findings, and limitations with page citations.</p>
     ${examples.map(text => button('example', 'MessageSquareText', text, 'btn', text)).join('')}</div>`
-  $('#composer button').disabled = waiting || !state.papers.length
+  $('#composer button').disabled = waiting || (!state.papers.length && !state.samples.length)
   // Long summaries should open at the first unit instead of the last paragraph.
   const lastQuestion = box.querySelector('.question:last-of-type')
   if (lastQuestion && turns.at(-1)?.data?.outline) {
@@ -239,7 +242,7 @@ function review(id) {
   form('Review answer', `<h3>${esc(r.question)}</h3><p>${cited(r.answer,r.sources)}</p>${evidence(r.sources)}
     <fieldset><legend>Which papers should have been retrieved?</legend>
     <small>Include any relevant papers the search missed.</small>
-    ${pickPapers(r.relevant || [], state.papers.filter(p => r.scope.includes(p.id)))}
+    ${pickPapers(r.relevant || [], r.scope.map(paper).filter(Boolean))}
     <div class="retrieval-preview" aria-live="polite"></div></fieldset>
     ${r.faithfulness == null ? '' : `<p>Saved faithfulness <strong>${percent(r.faithfulness)}</strong> · ${esc(r.judge)}</p>`}
     <label>Faithfulness · % of claims supported by the sources
@@ -266,13 +269,13 @@ Object.assign(actions, {
   'new-chat'() { resetChat(scope); chat() },
   'ask-one': id => startChat([id]),
   ask() {
-    const ids = state.selected.size ? [...state.selected] :
+    const ids = state.selected.size ? [...state.selected] : showingSamples() ? state.samples.map(p => p.id) :
       state.folder ? state.papers.filter(p => p.collection_id === state.folder).map(p => p.id) : []
     if (state.folder && !ids.length) return toast('Add papers to this collection first.')
     startChat(ids)
   },
   scope() {
-    form('Choose papers', `<p>Leave all unchecked to search the entire library. Changing papers starts a new chat.</p>
+    form('Choose papers', `<p>Leave all unchecked to search ${state.papers.length ? 'your uploaded papers' : 'the sample papers'}. Changing papers starts a new chat.</p>
       ${pickPapers(scope)}`, 'Apply', data => startChat(data.getAll('ids')))
   },
   example(text) {

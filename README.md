@@ -2,6 +2,12 @@
 
 [Open ResearchMate AI](https://researchmate-ai-sepia.vercel.app) and start a guest library without signing in. Upload text-based PDFs, search them, ask questions, follow citations to the original pages, and compare up to five papers.
 
+### Try it without uploading a PDF
+
+Open **Samples** in Paper Library. Choose **Dense Passage Retrieval** and click **Chat** to try “How does dense passage retrieval compare with BM25?” Click a citation to open the source page. Choose **Compare samples** to compare the three papers.
+
+Guest mode loads three [ACL Anthology papers](output/pdf/README.md) once at server startup. They are read-only, use no guest upload space and stay separate from searches of your own PDFs. You can select both samples and personal papers in **Choose papers**. AI request limits still apply.
+
 Each guest library is linked to this browser profile by a cookie. Keep your original PDFs. Clearing cookies, using another browser or opening a different domain starts a separate library. Guest libraries expire after 30 days of inactivity. Use **Settings → Clear guest library** to delete your data sooner.
 
 The hosted setup uses Vercel for the interface, Render for FastAPI and Neon PostgreSQL for storage. Only the backend needs database credentials and the optional Gemini key. See [the hosting guide](docs/hosting.md) before deploying.

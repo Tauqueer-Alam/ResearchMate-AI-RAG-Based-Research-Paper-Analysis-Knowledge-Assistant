@@ -11,6 +11,9 @@ __pycache__/
 .codex/
 .mcp.json
 *.pdf
+!output/pdf/D19-1410.pdf
+!output/pdf/2020.emnlp-main.550.pdf
+!output/pdf/2021.eacl-main.74.pdf
 *.sqlite*
 *.db
 *.db-*

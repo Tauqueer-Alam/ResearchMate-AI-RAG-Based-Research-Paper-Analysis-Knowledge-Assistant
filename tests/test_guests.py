@@ -12,6 +12,36 @@ def test_public_library(tmp_path):
     subprocess.run([sys.executable, __file__], env=env, check=True)
 
 
+def check_samples(alice, bob):
+    """Public reading material has private questions and never takes up upload slots."""
+    library = alice.get("/api/library").json()
+    assert library["papers"] == []
+    samples = library["samples"]
+    assert [p["pages"] for p in samples] == [11, 13, 7]
+    assert samples == bob.get("/api/library").json()["samples"]
+    ids = [p["id"] for p in samples]
+    for paper in samples:
+        url = "/api/papers/" + paper["id"]
+        pdf = alice.get(url + "/pdf")
+        assert pdf.content.startswith(b"%PDF") and len(pdf.content) == paper["size"]
+        assert alice.delete(url).status_code == 404
+        assert alice.patch(url, json={"title": "Changed"}).status_code == 404
+        assert alice.post(url + "/summary").json()["sources"]
+    assert ids[1] in alice.get("/api/search?q=BM25&sample=true").json()
+    assert alice.get("/api/search?q=BM25").json() == []
+    answer = alice.post("/api/chat", json={
+        "question": samples[1]["sample"]["question"], "paper_ids": [ids[1]],
+    }).json()
+    assert answer["sources"] and all(s["paper_id"] == ids[1] and 1 <= s["page"] <= 13
+                                     for s in answer["sources"])
+    assert bob.get("/api/analytics").json()["runs"] == []
+    compared = alice.post("/api/compare", json={"paper_ids": ids}).json()
+    assert len(compared["papers"]) == 3
+    assert {s["paper_id"] for s in compared["sources"]} == set(ids)
+    assert alice.delete("/api/workspace").status_code == 200
+    assert alice.get("/api/library").json()["samples"] == samples
+
+
 def check_isolation():
     import pymupdf
     from fastapi.testclient import TestClient
@@ -40,6 +70,7 @@ def check_isolation():
             assert "no-store" in response.headers["cache-control"]
             assert "www-authenticate" not in response.headers
         assert alice.cookies.get(guests.COOKIE) != bob.cookies.get(guests.COOKIE)
+        check_samples(alice, bob)
 
         folder = {"name": "Energy", "color": "blue"}
         folder_id = alice.post("/api/collections", json=folder).json()["id"]

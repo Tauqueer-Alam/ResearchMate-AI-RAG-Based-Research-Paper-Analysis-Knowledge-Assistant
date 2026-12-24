@@ -1,6 +1,6 @@
 // Common UI helpers. Escape text from PDFs, users and the model before displaying it.
 export const $ = selector => document.querySelector(selector)
-export const state = { papers: [], collections: [], settings: {}, selected: new Set() }
+export const state = { papers: [], samples: [], collections: [], settings: {}, selected: new Set() }
 export const actions = {}
 export const escapeHTML = value => String(value ?? '').replace(/[&<>"']/g, char => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -111,7 +111,7 @@ export async function refresh() {
   actions.render()
 }
 
-export const paper = id => state.papers.find(p => p.id === id)
+export const paper = id => state.papers.find(p => p.id === id) || state.samples.find(p => p.id === id)
 export const collection = id => state.collections.find(c => c.id === id)
 export const pdf = (id, page = 1) => `/api/papers/${id}/pdf#page=${page}`
 export const selected = (a,b) => a === b ? 'selected' : ''
