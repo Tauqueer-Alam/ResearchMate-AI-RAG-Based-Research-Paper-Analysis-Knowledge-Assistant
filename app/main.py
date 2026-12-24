@@ -1,4 +1,5 @@
 """HTTP routes. Run with python -m uvicorn app.main:app."""
+import asyncio
 import secrets
 from base64 import b64encode
 from contextlib import asynccontextmanager
@@ -9,17 +10,21 @@ from typing import Annotated
 
 import httpx
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
+from fastapi.concurrency import run_in_threadpool
 from plotly.offline import get_plotlyjs
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as Database
 
 from . import analysis, config, metrics, overview, retrieval, schemas
-from .database import Base, Chunk, Collection, Paper, Run, Session, engine, get_db
+from .database import Base, Chunk, Collection, Paper, Run, Session, Setting, engine, get_db
 from .examples import import_examples
 from .ingest import make_paper
+
+if config.PUBLIC_GUESTS:
+    from . import guests
 
 STATIC = config.ROOT / "static"
 DB = Annotated[Database, Depends(get_db)]
@@ -28,15 +33,21 @@ DB = Annotated[Database, Depends(get_db)]
 @asynccontextmanager
 async def lifespan(app):
     if config.ON_RENDER:
-        if not config.WORKSPACE_PASSWORD:
+        if not config.PUBLIC_GUESTS and not config.WORKSPACE_PASSWORD:
             raise RuntimeError("Set WORKSPACE_PASSWORD in Render before going online.")
         if engine.name != "postgresql":
             raise RuntimeError("Connect DATABASE_URL to PostgreSQL for durable storage on Render.")
     config.DATA.mkdir(parents=True, exist_ok=True)
     Base.metadata.create_all(engine)
     with Session() as db:
-        import_examples(db)
+        if not config.PUBLIC_GUESTS:
+            import_examples(db)
+        elif not db.get(Setting, "daily-ai"):
+            db.add(Setting(key="daily-ai", value="0:0"))
+            db.commit()
         app.state.index = retrieval.open_index(db)
+    app.state.upload_lock = asyncio.Lock()
+    app.state.next_cleanup = 0
     yield
     app.state.index.close()
     engine.dispose()
@@ -49,8 +60,7 @@ app.mount("/static", StaticFiles(directory=STATIC), name="static")
 @app.middleware("http")
 async def protect_workspace(request: Request, call_next):
     path = request.url.path
-    # One shared workspace. The browser handles the sign-in prompt over HTTPS.
-    if config.WORKSPACE_PASSWORD and path != "/healthz":
+    if not config.PUBLIC_GUESTS and config.WORKSPACE_PASSWORD and path != "/healthz":
         expected = b64encode(f"researcher:{config.WORKSPACE_PASSWORD}".encode())
         scheme, _, token = request.headers.get("authorization", "").partition(" ")
         if scheme.lower() != "basic" or not secrets.compare_digest(token.encode(), expected):
@@ -59,9 +69,21 @@ async def protect_workspace(request: Request, call_next):
                 "Cache-Control": "no-store",
             })
     # Other websites should not trigger uploads or paid model requests.
-    if request.method != "GET" and request.headers.get("sec-fetch-site") == "cross-site":
+    if request.method != "GET" and request.headers.get("sec-fetch-site") in ("cross-site", "same-site"):
         return Response(status_code=403)
-    response = await call_next(request)
+    if config.PUBLIC_GUESTS and path == "/api/library" and perf_counter() >= app.state.next_cleanup:
+        app.state.next_cleanup = perf_counter() + 900
+        await run_in_threadpool(guests.clean_expired, app.state.index)
+    if config.PUBLIC_GUESTS and path == "/api/papers" and request.method == "POST":
+        length = request.headers.get("content-length")
+        if length and (not length.isdecimal() or int(length) > config.MAX_BYTES + 1024 * 1024):
+            return JSONResponse({"detail": "Guest libraries allow 25 MB total."}, status_code=413)
+        if app.state.upload_lock.locked():
+            return JSONResponse({"detail": "Another upload is being indexed. Try again shortly."}, status_code=429)
+        async with app.state.upload_lock:
+            response = await call_next(request)
+    else:
+        response = await call_next(request)
     # Revalidate the page and its modules together after an app update.
     if path.startswith("/api/"):
         response.headers["Cache-Control"] = "private, no-store"
@@ -111,6 +133,7 @@ def library(db: DB):
         "papers": [schemas.PaperView.model_validate(p) for p in papers],
         "collections": [schemas.CollectionView.model_validate(c) for c in collections],
         "settings": {
+            "guest": config.PUBLIC_GUESTS,
             "gemini": config.MODEL if config.API_KEY else None,
             "ragas": bool(config.API_KEY and find_spec("ragas")),
             "embeddings": retrieval.MODEL, "semantic": config.SEMANTIC,
@@ -118,6 +141,15 @@ def library(db: DB):
             "qdrant": "Server" if config.QDRANT_URL else "Embedded",
         },
     }
+
+
+@app.delete("/api/workspace")
+def clear_guest_workspace(db: DB, response: Response):
+    if not config.PUBLIC_GUESTS:
+        raise HTTPException(404, "Guest mode is off.")
+    guests.clear_library(db, app.state.index)
+    response.delete_cookie(guests.COOKIE, path="/", secure=config.ON_RENDER, httponly=True)
+    return {"cleared": True}
 
 
 @app.get("/api/search")
@@ -143,6 +175,8 @@ def save_collection(db, form, collection):
 
 @app.post("/api/collections", status_code=201)
 def create_collection(form: schemas.CollectionForm, db: DB):
+    if config.PUBLIC_GUESTS and db.scalar(select(func.count()).select_from(Collection)) >= 30:
+        raise HTTPException(422, "Guest libraries allow up to 30 collections.")
     return save_collection(db, form, Collection())
 
 
@@ -171,7 +205,11 @@ def upload(db: DB, files: list[UploadFile] = File(...), collection_id: str | Non
         name = Path(file.filename or "paper.pdf").name.replace("\x00", "")[:240]
         try:
             data = file.file.read(config.MAX_BYTES + 1)
+            if config.PUBLIC_GUESTS:
+                guests.check_storage(db, len(data))
             paper = make_paper(db, data, name, collection_id or None)
+            if config.PUBLIC_GUESTS:
+                guests.check_capacity(db, paper)
             retrieval.index_chunks(app.state.index, paper.chunks)
             db.commit()
             added.append(schemas.PaperView.model_validate(paper))
@@ -219,9 +257,12 @@ def delete_paper(key: str, db: DB):
 def chat(form: schemas.Chat, db: DB):
     start = perf_counter()
     papers = selected_papers(db, form.paper_ids)
-    if overview.is_overview(form.question):
-        if not form.paper_ids and len(papers) > 1:
-            raise HTTPException(422, "Use Choose papers to select the PDFs you want summarized.")
+    whole_document = overview.is_overview(form.question)
+    if whole_document and not form.paper_ids and len(papers) > 1:
+        raise HTTPException(422, "Use Choose papers to select the PDFs you want summarized.")
+    if config.PUBLIC_GUESTS:
+        guests.reserve_ai(db)
+    if whole_document:
         result = overview.summarize(papers, form.question)
     else:
         history = [turn.model_dump() for turn in form.history]
@@ -237,18 +278,24 @@ def chat(form: schemas.Chat, db: DB):
 
 @app.post("/api/papers/{key}/summary")
 def summary(key: str, db: DB):
-    return analysis.summarize(require(db, Paper, key))
+    paper = require(db, Paper, key)
+    if config.PUBLIC_GUESTS:
+        guests.reserve_ai(db)
+    return analysis.summarize(paper)
 
 
 @app.post("/api/compare")
 def compare(form: schemas.Comparison, db: DB):
-    return analysis.compare(selected_papers(db, form.paper_ids))
+    papers = selected_papers(db, form.paper_ids)
+    if config.PUBLIC_GUESTS:
+        guests.reserve_ai(db)
+    return analysis.compare(papers)
 
 
 @app.get("/api/analytics")
 def analytics(db: DB):
     runs = db.scalars(select(Run).order_by(Run.created.desc()).limit(100)).all()
-    return {"runs": runs, **metrics.aggregate(runs)}
+    return {"runs": [schemas.RunView.model_validate(r) for r in runs], **metrics.aggregate(runs)}
 
 
 def score_retrieval(run, relevant):
@@ -259,7 +306,7 @@ def score_retrieval(run, relevant):
     metrics.grade(run, relevant)
 
 
-@app.put("/api/runs/{key}/review")
+@app.put("/api/runs/{key}/review", response_model=schemas.RunView)
 def review(key: str, form: schemas.Review, db: DB):
     run = require(db, Run, key)
     score_retrieval(run, form.relevant)
@@ -270,7 +317,7 @@ def review(key: str, form: schemas.Review, db: DB):
     return run
 
 
-@app.post("/api/runs/{key}/ragas")
+@app.post("/api/runs/{key}/ragas", response_model=schemas.RunView)
 def evaluate(key: str, db: DB, form: schemas.RetrievalLabels | None = None):
     run = require(db, Run, key)
     if not config.API_KEY or not find_spec("ragas"):
@@ -281,6 +328,8 @@ def evaluate(key: str, db: DB, form: schemas.RetrievalLabels | None = None):
     db.commit()
     if not run.sources or run.answer == analysis.MISSING:
         raise HTTPException(422, "Precision and recall saved. There are no claims to evaluate for faithfulness.")
+    if config.PUBLIC_GUESTS:
+        guests.reserve_ai(db)
     try:
         run.faithfulness = metrics.ragas_score(run)
     except httpx.HTTPStatusError as error:

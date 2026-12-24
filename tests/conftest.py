@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 
 sandbox = tempfile.TemporaryDirectory()
 os.environ.update(DATA_DIR=sandbox.name, DATABASE_URL="", QDRANT_URL="", LOAD_EXAMPLES="false",
-                  WORKSPACE_PASSWORD="", RENDER="false",
+                  WORKSPACE_PASSWORD="", RENDER="false", PUBLIC_GUESTS="false",
                   GEMINI_API_KEY="", EMBEDDINGS="simple", RERANK="false", SEMANTIC_CHUNKING="false")
 
 from app.database import Base, engine

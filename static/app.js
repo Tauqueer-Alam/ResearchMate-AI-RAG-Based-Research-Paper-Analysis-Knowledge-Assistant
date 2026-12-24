@@ -1,4 +1,4 @@
-import { $, state, actions, icon, button, escapeHTML as esc, menu, modal, form, refresh, go, route, toast } from './ui.js'
+import { $, state, actions, api, icon, button, escapeHTML as esc, menu, modal, form, refresh, go, route, toast } from './ui.js'
 import { library, resetFilters, renderPapers } from './library.js'
 import { chat, compare, analytics } from './research.js?v=4'
 
@@ -26,7 +26,7 @@ function render() {
       <small>${count}</small></button>`
   }).join('') || button('new-collection', 'Plus', 'New collection', 'nav')
   $('#status').innerHTML = `<span class="dot"></span>${state.settings.gemini ? 'Gemini configured' : 'Local mode'}`
-  $('#workspace-name').textContent = localStorage.workspace || 'My Workspace'
+  $('#workspace-name').textContent = localStorage.workspace || (state.settings.guest ? 'Guest library' : 'My Workspace')
   $('.avatar').textContent = localStorage.workspace
     ? localStorage.workspace.split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase() : 'RM'
   $('#theme').innerHTML = icon(document.body.classList.contains('dark') ? 'Sun' : 'Moon', 20)
@@ -51,12 +51,15 @@ function settings() {
     'Cross-encoder': s.rerank ? 'On' : 'Off',
     'RAGAS evaluation': s.ragas ? 'Available' : 'Off',
   }
-  modal('Workspace settings', `<div class="settings">
+  modal('Workspace settings', `${s.guest ? `<p class="hint">Your guest library is stored on the server. This browser’s cookie gives access to it. Clearing cookies or switching browsers starts a new library. After 30 days of inactivity, the library expires and is scheduled for deletion.</p>
+    <p>Up to 15 PDFs · 25 MB total · 10 AI requests per day</p>` : ''}
+    <div class="settings">
     ${Object.entries(items).map(([key, value]) => `<div><span>${key}</span><strong>${esc(value)}</strong></div>`).join('')}
     </div><p class="hint">${s.gemini
       ? 'Questions, recent chat history and matching excerpts are sent to Gemini for analysis.'
       : 'Local mode quotes matching passages. To generate answers, add GEMINI_API_KEY to the server’s .env file and restart the app.'}</p>
-    <div class="actions">${button('rename', 'Pencil', 'Rename workspace')}${button('theme', 'Moon', 'Switch theme')}</div>`)
+    <div class="actions">${button('rename', 'Pencil', 'Rename workspace')}${button('theme', 'Moon', 'Switch theme')}
+      ${s.guest ? button('clear-guest', 'Trash2', 'Clear guest library', 'btn danger') : ''}</div>`)
 }
 
 function help() {
@@ -77,6 +80,15 @@ Object.assign(actions, {
   },
   profile(id, anchor) {
     menu(anchor, button('rename', 'Pencil', 'Rename workspace') + button('settings', 'Settings', 'Workspace settings'))
+  },
+  'clear-guest'() {
+    form('Clear guest library?', '<p>This permanently deletes this guest library’s papers, collections and saved answers. This affects all tabs in this browser profile.</p>', 'Delete my data', async () => {
+      await api('/workspace', 'DELETE')
+      localStorage.removeItem('workspace')
+      localStorage.guestReset = Date.now()
+      location.replace('/#library')
+      location.reload()
+    })
   },
   rename() {
     form('Rename workspace', `<label>Workspace name<input name="name" value="${esc($('#workspace-name').textContent)}"
@@ -130,6 +142,9 @@ document.addEventListener('keydown', event => {
     event.preventDefault()
     actions.upload()
   }
+})
+window.addEventListener('storage', event => {
+  if (event.key === 'guestReset' && state.settings.guest) location.reload()
 })
 window.addEventListener('hashchange', () => {
   if (route() !== 'library') state.folder = null

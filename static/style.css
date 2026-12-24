@@ -112,6 +112,9 @@ main { margin: 0 auto; max-width: 1480px; padding: 32px var(--gutter) 54px }
 .banner h1 { font-size: 34px; font-weight: 700; letter-spacing: -1.35px; max-width: 70% }
 .banner p { color: #56536c; margin: 6px 0 22px; font-size: 14.5px; letter-spacing: -.1px }
 .banner .row { gap: 12px }
+.banner .guest-info { color: #5536bf; text-decoration: underline; text-underline-offset: 3px; font-weight: 600 }
+.actions .btn.danger { color: #c33243 }
+.dark .actions .btn.danger { color: #ffa3ac }
 .banner .btn { height: 41px; padding: 0 17px; font-size: 14px; border-radius: 9px }
 .ask { color: #5337c5; background: #ffffffef; border-color: #ded7fe }
 .ask:hover { background: #fff }

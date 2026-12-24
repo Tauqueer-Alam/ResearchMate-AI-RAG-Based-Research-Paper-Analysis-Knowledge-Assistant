@@ -1,6 +1,8 @@
 # ResearchMate AI
 
-ResearchMate is a single-user research library. Upload text-based PDFs, search them, ask questions, follow citations to the original pages, and compare up to five papers.
+[Open ResearchMate AI](https://researchmate-ai-sepia.vercel.app) and start a guest library without signing in. Upload text-based PDFs, search them, ask questions, follow citations to the original pages, and compare up to five papers.
+
+Each guest library is linked to this browser profile by a cookie. Keep your original PDFs. Clearing cookies, using another browser or opening a different domain starts a separate library. Guest libraries expire after 30 days of inactivity. Use **Settings → Clear guest library** to delete your data sooner.
 
 The hosted setup uses Vercel for the interface, Render for FastAPI and Neon PostgreSQL for storage. Only the backend needs database credentials and the optional Gemini key. See [the hosting guide](docs/hosting.md) before deploying.
 
@@ -75,4 +77,4 @@ Tests use temporary SQLite storage, embedded Qdrant, small PDFs generated with P
 - **Scanned or encrypted papers** — Run OCR or remove the password before importing. Each PDF is limited to 25 MB, 500 pages and two million extracted characters.
 - **Moving this project** — Recreate the virtual environment on the destination machine. Back up `data/library.db` with the server stopped. It contains PDFs, metadata, embeddings and saved chat evaluations.
 
-This is a single shared workspace. Local runs default to no password and should stay on localhost. Render requires a password. Everyone with the password can read and delete papers and use the configured Gemini account. PDF metadata can be missing, and excerpts can miss context in figures, tables or complex layouts. Verify generated claims against the linked pages.
+Local runs default to a personal library on localhost. Set `PUBLIC_GUESTS=true` before startup for separate guest libraries. Guest mode uses separate tables, so an existing personal library stays private. PDF metadata can be missing, and excerpts can miss context in figures, tables or complex layouts. Verify generated claims against the linked pages.

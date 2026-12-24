@@ -1,4 +1,5 @@
 """Validate incoming requests and limit what goes back to the browser."""
+from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -53,3 +54,20 @@ class RetrievalLabels(Form):
 
 class Review(RetrievalLabels):
     faithfulness: float | None = Field(default=None, ge=0, le=1)
+
+
+class RunView(Form):
+    """Return the answer and scores without internal workspace identifiers."""
+    id: str
+    created: datetime
+    question: str
+    answer: str
+    sources: list
+    scope: list
+    mode: str
+    latency_ms: int
+    relevant: list | None
+    precision: float | None
+    recall: float | None
+    faithfulness: float | None
+    judge: str | None

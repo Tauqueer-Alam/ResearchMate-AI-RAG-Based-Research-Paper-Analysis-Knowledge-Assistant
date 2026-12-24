@@ -25,7 +25,9 @@ export function library() {
     <section class="banner">
       <div class="row"><h1 class="truncate">${esc(current?.name || 'Paper Library')}</h1>
       ${current ? iconButton('edit-collection', 'Pencil', 'Edit collection', current.id) : ''}</div>
-      <p>Organize, analyze, and chat with your research papers.</p>
+      <p>${state.settings.guest
+        ? 'Guest library · Access from this browser only. <button class="guest-info" data-action="settings">How it works</button>'
+        : 'Organize, analyze, and chat with your research papers.'}</p>
       <div class="row">
         ${button('upload', 'Upload', 'Upload papers', 'btn primary')}
         ${button('ask', 'Sparkles', 'Ask AI', 'btn ask')}
@@ -191,10 +193,17 @@ function upload() {
   let files = []
   form('Upload papers', `
     <label class="drop" id="drop">${icon('CloudUpload', 34)}
-      <strong>Drop PDFs here or <b>browse files</b></strong><small>Up to 15 PDFs · 25 MB per file</small>
+      <strong>Drop PDFs here or <b>browse files</b></strong><small>Up to 15 PDFs · 25 MB ${state.settings.guest ? 'total per library' : 'per file'}</small>
       <input type="file" multiple accept=".pdf,application/pdf" id="files"></label>
+    ${state.settings.guest ? `<p class="hint">PDFs are saved on the server. This browser’s cookie is required to return. Your library expires after 30 days of inactivity.${state.settings.gemini ? ' AI requests send questions and relevant text to Gemini.' : ''}</p>` : ''}
     <div id="file-list"></div>${collectionSelect(state.folder)}`, 'Upload papers', async data => {
     if (!files.length || files.length > 15) throw Error('Choose 1 to 15 PDFs.')
+    if (state.settings.guest) {
+      const all = [...state.papers, ...files]
+      if (all.length > 15 || all.reduce((sum, file) => sum + file.size, 0) > 25 * 1024 * 1024) {
+        throw Error('Guest libraries allow 15 PDFs and 25 MB total. Remove a paper to make room.')
+      }
+    }
     for (const f of files) {
       if (f.size > 25 * 1024 * 1024) throw Error(f.name + ' exceeds 25 MB.')
       data.append('files', f)

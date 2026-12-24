@@ -8,10 +8,10 @@ from rank_bm25 import BM25Plus
 from sqlalchemy import select
 
 from . import config
-from .database import Chunk
+from .database import Chunk, PREFIX
 from .embeddings import DIMENSIONS, MODEL, as_array, embed, reranker, words
 
-INDEX = f"researchmate_{DIMENSIONS}"
+INDEX = f"researchmate_{PREFIX}{DIMENSIONS}"
 lock = RLock()
 
 

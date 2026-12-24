@@ -14,8 +14,8 @@ services:
       - key: DATABASE_URL
         # Supply the Neon connection string in Render's private environment settings.
         sync: false
-      - key: WORKSPACE_PASSWORD
-        generateValue: true
+      - key: PUBLIC_GUESTS
+        value: "true"
       - key: LOAD_EXAMPLES
         value: "false"
       - key: EMBEDDINGS

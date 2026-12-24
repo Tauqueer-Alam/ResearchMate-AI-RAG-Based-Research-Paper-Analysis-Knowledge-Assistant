@@ -19,6 +19,7 @@ def database_url(url):
 DATABASE_URL = database_url(os.getenv("DATABASE_URL", ""))
 WORKSPACE_PASSWORD = os.getenv("WORKSPACE_PASSWORD", "").strip()
 ON_RENDER = os.getenv("RENDER", "").lower() == "true"
+PUBLIC_GUESTS = os.getenv("PUBLIC_GUESTS", "false").lower() == "true"
 QDRANT_URL = os.getenv("QDRANT_URL")
 API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 MODEL = os.getenv("GEMINI_MODEL", "gemini-helium")
