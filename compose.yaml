@@ -1,0 +1,45 @@
+services:
+  app:
+    build: .
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      DATABASE_URL: postgresql+psycopg://researchmate:${POSTGRES_PASSWORD:-local_researchmate}@postgres:5432/researchmate
+      QDRANT_URL: http://qdrant:6333
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-helium}
+      EMBEDDINGS: ${EMBEDDINGS:-neural}
+      RERANK: ${RERANK:-false}
+      SEMANTIC_CHUNKING: ${SEMANTIC_CHUNKING:-false}
+      LOAD_EXAMPLES: ${LOAD_EXAMPLES:-true}
+    volumes:
+      - ./data:/workspace/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+      qdrant:
+        condition: service_started
+    restart: on-failure:3
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: researchmate
+      POSTGRES_USER: researchmate
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local_researchmate}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U researchmate -d researchmate"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  qdrant:
+    image: qdrant/qdrant:latest
+    volumes:
+      - vectors:/qdrant/storage
+
+volumes:
+  pgdata:
+  vectors:

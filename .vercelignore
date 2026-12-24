@@ -1,0 +1,13 @@
+# Only the browser files and their build script belong on Vercel.
+*
+!static/
+!static/*.js
+!static/*.css
+!static/*.html
+!static/*.svg
+!static/*.png
+!static/*.woff2
+!static/*-LICENSE.txt
+!scripts/
+!scripts/build-vercel.mjs
+!vercel.json

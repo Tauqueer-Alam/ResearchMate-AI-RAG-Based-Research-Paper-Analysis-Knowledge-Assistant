@@ -1,0 +1,32 @@
+# FastAPI backend for the Vercel interface. Both Render resources use the free plan.
+services:
+  - type: web
+    name: researchmate-ai
+    runtime: python
+    plan: free
+    region: singapore
+    buildCommand: python -m pip install -r requirements.txt
+    startCommand: python -m uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1
+    healthCheckPath: /healthz
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.16"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: researchmate-db
+          property: connectionString
+      - key: WORKSPACE_PASSWORD
+        generateValue: true
+      - key: LOAD_EXAMPLES
+        value: "false"
+      - key: EMBEDDINGS
+        value: simple
+      - key: OPENBLAS_NUM_THREADS
+        value: "1"
+
+# Free Render Postgres expires in 30 days. Export your library before then.
+databases:
+  - name: researchmate-db
+    plan: free
+    region: singapore
+    ipAllowList: []

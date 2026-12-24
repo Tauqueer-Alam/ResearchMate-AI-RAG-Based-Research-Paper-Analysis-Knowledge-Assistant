@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Paper Library · ResearchMate AI</title>
+  <link rel="icon" href="/static/logo.svg">
+  <link rel="preload" as="font" href="/static/inter.woff2" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/static/style.css?v=3">
+  <script type="module" src="/static/app.js?v=4"></script>
+</head>
+<body>
+  <div class="scrim" data-action="sidebar"></div>
+  <aside id="sidebar">
+    <a class="brand" href="#library" data-action="home">
+      <img src="/static/logo.svg" width="36" alt="">
+      <span>ResearchMate</span><b>AI</b>
+    </a>
+    <nav>
+      <h2>Workspace</h2>
+      <div id="navigation"></div>
+      <div class="rule"></div>
+      <div class="collection-title">
+        <h2>Collections</h2>
+        <button class="icon-btn" data-action="new-collection" aria-label="Create collection" title="Create collection"><i data-icon="Plus"></i></button>
+      </div>
+      <div id="collections"></div>
+    </nav>
+    <footer>
+      <button class="nav" data-action="settings"><i data-icon="Settings"></i>Settings</button>
+      <button class="nav" data-action="help"><i data-icon="CircleHelp"></i>Help & shortcuts</button>
+      <div class="rule"></div>
+      <button id="status" data-action="settings"></button>
+    </footer>
+  </aside>
+  <div class="workspace">
+    <header>
+      <button class="icon-btn" aria-label="Toggle sidebar" data-action="sidebar" title="Toggle sidebar"><i data-icon="PanelLeft"></i></button>
+      <div class="line"></div>
+      <label class="search">
+        <i data-icon="Search"></i>
+        <input id="search" type="search" placeholder="Search papers, authors, or keywords..." aria-label="Search library">
+        <kbd>Ctrl K</kbd>
+      </label>
+      <div class="spacer"></div>
+      <button class="icon-btn" data-action="theme" id="theme" title="Toggle dark mode" aria-label="Toggle dark mode"></button>
+      <div class="line"></div>
+      <button class="profile" data-action="profile" aria-label="Workspace menu"><span class="avatar">RM</span><span id="workspace-name">My Workspace</span><i data-icon="ChevronDown"></i></button>
+    </header>
+    <main id="main"><p class="loading">Loading library…</p></main>
+  </div>
+  <div id="menu" popover="auto"></div>
+  <dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+  <div role="status" id="toast" hidden></div>
+</body>
+</html>
