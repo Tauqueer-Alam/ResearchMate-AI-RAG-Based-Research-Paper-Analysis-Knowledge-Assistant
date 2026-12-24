@@ -2,6 +2,8 @@
 
 ResearchMate is a single-user research library. Upload text-based PDFs, search them, ask questions, follow citations to the original pages, and compare up to five papers.
 
+The hosted setup uses Vercel for the interface, Render for FastAPI and Neon PostgreSQL for storage. Only the backend needs database credentials and the optional Gemini key. See [the hosting guide](docs/hosting.md) before deploying.
+
 [Open the app](http://127.0.0.1:8000) · [Explore the API](http://127.0.0.1:8000/docs) · [Follow the code](docs/how-it-works.md)
 
 [Deploy the API to Render](https://render.com/deploy?repo=https://github.com/Tauqueer-Alam/ResearchMate-AI-RAG-Based-Research-Paper-Analysis-Knowledge-Assistant) · [Deploy the interface to Vercel](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2FTauqueer-Alam%2FResearchMate-AI-RAG-Based-Research-Paper-Analysis-Knowledge-Assistant&env=RENDER_ORIGIN) · [Hosting guide](docs/hosting.md)

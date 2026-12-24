@@ -10,7 +10,7 @@ DATA = Path(os.getenv("DATA_DIR", ROOT / "data"))
 
 
 def database_url(url):
-    # Render supplies a standard Postgres URL. SQLAlchemy needs our driver name.
+    # Neon supplies a standard Postgres URL. SQLAlchemy needs our driver name.
     if url.startswith(("postgres://", "postgresql://")):
         return "postgresql+psycopg://" + url.split("://", 1)[1]
     return url or f"sqlite:///{DATA / 'library.db'}"
@@ -26,7 +26,8 @@ GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
 NEURAL = os.getenv("EMBEDDINGS", "simple") == "neural"
 SEMANTIC = os.getenv("SEMANTIC_CHUNKING", "false").lower() == "true"
 RERANK = os.getenv("RERANK", "false").lower() == "true"
-EXAMPLES = os.getenv("LOAD_EXAMPLES", "true").lower() == "true"
+# A newly linked cloud database should start with the user's own uploads.
+EXAMPLES = os.getenv("LOAD_EXAMPLES", "true" if DATABASE_URL.startswith("sqlite") else "false").lower() == "true"
 MAX_BYTES = 25 * 1024 * 1024
 # RAGAS runs only when the user requests an evaluation.
 os.environ.setdefault("RAGAS_DO_NOT_TRACK", "true")

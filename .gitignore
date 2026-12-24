@@ -6,6 +6,10 @@ __pycache__/
 .env.*
 !.env.example
 .vercel/
+.neon
+.agents/
+.codex/
+.mcp.json
 *.pdf
 *.sqlite*
 *.db
