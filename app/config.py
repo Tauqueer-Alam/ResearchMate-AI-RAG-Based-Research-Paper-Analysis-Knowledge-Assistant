@@ -24,7 +24,9 @@ QDRANT_URL = os.getenv("QDRANT_URL")
 API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 MODEL = os.getenv("GEMINI_MODEL", "gemini-helium")
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
-NEURAL = os.getenv("EMBEDDINGS", "simple") == "neural"
+EMBEDDINGS = os.getenv("EMBEDDINGS", "simple")
+NEURAL = EMBEDDINGS in ("neural", "onnx")
+MODEL_DIR = Path(os.getenv("MODEL_DIR", ROOT / "models"))
 SEMANTIC = os.getenv("SEMANTIC_CHUNKING", "false").lower() == "true"
 RERANK = os.getenv("RERANK", "false").lower() == "true"
 # A newly linked cloud database should start with the user's own uploads.

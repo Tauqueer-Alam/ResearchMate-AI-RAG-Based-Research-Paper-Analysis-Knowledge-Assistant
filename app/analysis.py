@@ -28,16 +28,26 @@ def excerpt(text):
 def gemini_json(instructions, content):
     """Both generation and evaluation use Google's JSON chat endpoint."""
     messages = [{"role": "system", "content": instructions}, {"role": "user", "content": content}]
-    for attempt in range(3):
-        response = httpx.post(
-            config.GEMINI_URL + "chat/completions",
-            headers={"Authorization": f"Bearer {config.API_KEY}"},
-            json={"model": config.MODEL, "response_format": {"type": "json_object"}, "messages": messages},
-            timeout=60,
-        )
-        if response.status_code not in (500, 502, 503) or attempt == 2:
+    payload = {"model": config.MODEL, "response_format": {"type": "json_object"}, "messages": messages}
+    if config.MODEL in ("gemini-helium", "gemini-4-helium", "gemini-3.1-flash-lite"):
+        payload["reasoning_effort"] = "minimal"
+
+    # Retry a temporary outage once. Never retry a quota or authentication error.
+    for attempt in range(2):
+        try:
+            response = httpx.post(
+                config.GEMINI_URL + "chat/completions",
+                headers={"Authorization": f"Bearer {config.API_KEY}"},
+                json=payload, timeout=httpx.Timeout(18, connect=5),
+            )
+        except (httpx.TimeoutException, httpx.NetworkError, httpx.RemoteProtocolError):
+            if attempt:
+                raise
+            sleep(1)
+            continue
+        if response.status_code not in (500, 502, 503, 504) or attempt:
             break
-        sleep(2 ** attempt)
+        sleep(1)
     response.raise_for_status()
     return json.loads(response.json()["choices"][0]["message"]["content"])
 
@@ -90,6 +100,8 @@ def answer_with_fallback(task, local, sources, history=None):
                 result["warning"] = "Gemini reached a rate or quota limit (HTTP 429). Showing local excerpts. Try again later."
             else:
                 result["warning"] = f"Gemini returned HTTP {code}. Showing local evidence."
+        except httpx.TimeoutException:
+            result["warning"] = "Gemini timed out after two attempts. Showing local evidence. Try again shortly."
         except httpx.RequestError:
             result["warning"] = "Could not reach Gemini. Showing local evidence."
         except (KeyError, ValueError, IndexError, TypeError, AttributeError):
@@ -106,6 +118,9 @@ def answer(question, sources, history):
             matches = len(terms.intersection(words(sentence)))
             if matches and len(sentence) >= 12 and "@" not in sentence:
                 score = matches + 0.2 / i + 0.2 * sentence.endswith(".")
+                # Rows of benchmark numbers rarely explain how a method works.
+                if len(re.findall(r"\b\d+(?:\.\d+)?\b", sentence)) >= 5:
+                    score *= 0.35
                 if sentence[0].isupper():
                     score += 0.25
                 candidates.append((score, i, sentence))

@@ -15,7 +15,7 @@ For local development you can use the same `DATABASE_URL` in your ignored `.env`
 ## 2. Deploy FastAPI on Render
 
 1. [Create a Render Blueprint](https://render.com/deploy?repo=https://github.com/Tauqueer-Alam/ResearchMate-AI-RAG-Based-Research-Paper-Analysis-Knowledge-Assistant) from the repository. When using a fork, select your own repository in Render instead. Enter the Neon connection string for `DATABASE_URL`. The Blueprint creates a single free web service. If the service already exists, update `DATABASE_URL` in its **Environment** tab.
-2. Open the web service and wait for the first successful deploy. Copy its HTTPS address ending in `.onrender.com`. Opening `/healthz` on that address should return `{"status":"ok"}`.
+2. The Blueprint selects Docker. For an existing Python service, change the runtime in **Settings → Build → Source** to **Docker**, using `./Dockerfile` and the repository root as the context. Set `EMBEDDINGS=onnx`, `SEMANTIC_CHUNKING=true`, and `RERANK=true`. Wait for a successful deploy. Copy the HTTPS address ending in `.onrender.com`. Opening `/healthz` there should return `{"status":"ok"}`.
 3. The Blueprint sets `PUBLIC_GUESTS=true` so visitors can start immediately. For a personal deployment, set it to `false` and configure a strong `WORKSPACE_PASSWORD` on Render. Private mode uses the username `researcher`.
 4. To enable Gemini, add `GEMINI_API_KEY` to the Render web service's environment and save. You can also set `GEMINI_MODEL` to an available model. The key belongs only on the backend. Without it, the app quotes local passages.
 
@@ -30,6 +30,8 @@ For local development you can use the same `DATABASE_URL` in your ignored `.env`
 
 ## What runs on the free backend
 
-The default cloud install uses `requirements.txt`, BM25, word vectors, embedded Qdrant, Gemini when configured, and manual evaluation. It uses one worker to keep the search index consistent. Neural embeddings, semantic splitting with MiniLM, cross-encoder ranking and RAGAS require more memory. To use those, choose an instance with enough memory and change the build command to install `requirements-ai.txt` with CPU PyTorch. Set `EMBEDDINGS=neural`, `SEMANTIC_CHUNKING=true` and `RERANK=true` before importing papers. See [the model setup](../README.md#enable-gemini-and-neural-retrieval).
+The hosted Docker image installs `requirements-render.txt`. It uses BM25 and MiniLM embeddings with embedded Qdrant, then a small cross-encoder ranks the passages. The image downloads checksum-verified [MiniLM](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2) and [MS MARCO](https://huggingface.co/cross-encoder/ms-marco-MiniLM-L-2-v2) ONNX models at build time. It prepares the three public samples and runs an offline retrieval and RAGAS test. Uploaded documents stay in Neon. A single process keeps the search index consistent.
+
+Changing the embedding model rebuilds stored vectors at startup. Semantic chunking groups sentences during import, so existing papers keep their original passage boundaries. The hosted default is `gemini-3.1-flash-lite`. With a Gemini key, **Run RAGAS** scores faithfulness on demand. Selecting the relevant papers supplies the reference set for precision and recall. Gemini can time out or hit quota limits even when all three features are enabled. If that happens, chat shows local excerpts with page links.
 
 If an upload exceeds a proxy limit, try a smaller batch. Share only the Vercel address with visitors. The Render address has its own browser cookies and opens a separate guest library.

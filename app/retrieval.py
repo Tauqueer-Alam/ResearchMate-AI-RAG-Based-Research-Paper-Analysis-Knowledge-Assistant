@@ -9,7 +9,7 @@ from sqlalchemy import select
 
 from . import config
 from .database import Chunk, PREFIX
-from .embeddings import DIMENSIONS, MODEL, as_array, embed, reranker, words
+from .embeddings import DIMENSIONS, MODEL, as_array, embed, rerank, words
 
 INDEX = f"researchmate_{PREFIX}{DIMENSIONS}"
 lock = RLock()
@@ -137,7 +137,7 @@ def retrieve(db, client, papers, question, history, limit=6):
     ranked = sorted(chunks, key=lambda c: scores[c.id], reverse=True)
     candidates = [c for c in ranked[:25] if scores[c.id] >= 0.14]
     if config.RERANK and candidates:
-        predictions = reranker().predict([(variants[0], c.text) for c in candidates])
+        predictions = rerank([(variants[0], c.text) for c in candidates])
         for chunk, logit in zip(candidates, predictions):
             probability = 1 / (1 + np.exp(-float(logit)))
             scores[chunk.id] = 0.3 * scores[chunk.id] + 0.7 * probability

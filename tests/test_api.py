@@ -11,6 +11,38 @@ from app.retrieval import queries
 from conftest import pdf_bytes
 
 
+@pytest.mark.parametrize("failure", ["temporary", "timeout", "quota"])
+def test_gemini_retries_only_temporary_failures(client, papers, monkeypatch, failure):
+    from app import analysis
+
+    calls = []
+
+    def request(url, headers, json, timeout):
+        calls.append(url)
+        assert timeout.read <= 20 and timeout.connect <= 5
+        assert json["reasoning_effort"] == "minimal"
+        if failure == "quota":
+            return httpx.Response(429, request=httpx.Request("POST", url))
+        if failure == "timeout" or len(calls) == 1:
+            raise httpx.ReadTimeout("No response")
+        return httpx.Response(200, request=httpx.Request("POST", url), json={
+            "choices": [{"message": {"content": '{"Answer":[{"text":"92 percent.","citations":[1]}]}'}}]
+        })
+
+    monkeypatch.setattr(config, "API_KEY", "test-only")
+    monkeypatch.setattr(config, "MODEL", "gemini-3.1-flash-lite")
+    monkeypatch.setattr(analysis, "sleep", lambda seconds: None)
+    monkeypatch.setattr(httpx, "post", request)
+    data = client.post("/api/chat", json={"question": "What was solar efficiency?"}).json()
+    if failure == "temporary":
+        assert len(calls) == 2 and data["mode"] == "Gemini"
+    elif failure == "timeout":
+        assert len(calls) == 2 and "timed out" in data["warning"]
+        assert data["mode"] == "Local excerpts" and data["sources"]
+    else:
+        assert len(calls) == 1 and "429" in data["warning"]
+
+
 def test_library_and_search(client, papers):
     first = papers[0]
     assert (first["authors"], first["year"], first["pages"]) == ("Ada Researcher", 2024, 2)

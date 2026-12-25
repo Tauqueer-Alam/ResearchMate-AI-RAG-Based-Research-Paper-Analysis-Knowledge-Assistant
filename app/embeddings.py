@@ -1,4 +1,4 @@
-"""Two ways to represent text as vectors of numbers."""
+"""Represent text with word features or with MiniLM sentence embeddings."""
 import re
 from functools import lru_cache
 from zlib import crc32
@@ -8,6 +8,8 @@ import numpy as np
 from . import config
 
 MODEL = "sentence-transformers/all-MiniLM-L6-v2" if config.NEURAL else "words-v1"
+if config.EMBEDDINGS == "onnx":
+    MODEL += " (ONNX int8)"
 DIMENSIONS = 384 if config.NEURAL else 1024
 STOP = set("""a an the this these those that by of to is it in on at and or as be from with for
 what how where when why which are was were who their our we do does did about can could have has
@@ -33,7 +35,19 @@ def reranker():
     return CrossEncoder(model, device="cpu")
 
 
+def rerank(pairs):
+    if config.EMBEDDINGS == "onnx":
+        from .cpu_models import predict
+        return predict("reranker", pairs)
+    return reranker().predict(pairs)
+
+
 def embed(texts):
+    if not texts:
+        return np.empty((0, DIMENSIONS), dtype=np.float32)
+    if config.EMBEDDINGS == "onnx":
+        from .cpu_models import predict
+        return predict("encoder", texts)
     if config.NEURAL:
         return encoder().encode(texts, normalize_embeddings=True, show_progress_bar=False)
 

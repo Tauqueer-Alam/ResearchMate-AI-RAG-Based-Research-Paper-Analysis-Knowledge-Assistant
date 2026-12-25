@@ -1,6 +1,8 @@
 services:
   app:
-    build: .
+    build:
+      context: .
+      target: local
     ports:
       - "127.0.0.1:8000:8000"
     environment:
@@ -9,8 +11,8 @@ services:
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-helium}
       EMBEDDINGS: ${EMBEDDINGS:-neural}
-      RERANK: ${RERANK:-false}
-      SEMANTIC_CHUNKING: ${SEMANTIC_CHUNKING:-false}
+      RERANK: ${RERANK:-true}
+      SEMANTIC_CHUNKING: ${SEMANTIC_CHUNKING:-true}
       LOAD_EXAMPLES: ${LOAD_EXAMPLES:-true}
     volumes:
       - ./data:/workspace/data

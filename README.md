@@ -10,7 +10,7 @@ Guest mode loads three [ACL Anthology papers](output/pdf/README.md) once at serv
 
 Each guest library is linked to this browser profile by a cookie. Keep your original PDFs. Clearing cookies, using another browser or opening a different domain starts a separate library. Guest libraries expire after 30 days of inactivity. Use **Settings → Clear guest library** to delete your data sooner.
 
-The hosted setup uses Vercel for the interface, Render for FastAPI and Neon PostgreSQL for storage. Only the backend needs database credentials and the optional Gemini key. See [the hosting guide](docs/hosting.md) before deploying.
+The hosted setup uses Vercel for the interface, Docker on Render for FastAPI and Neon PostgreSQL for storage. Only the backend needs database credentials and the optional Gemini key. See [the hosting guide](docs/hosting.md) before deploying.
 
 [Open the app](http://127.0.0.1:8000) · [Explore the API](http://127.0.0.1:8000/docs) · [Follow the code](docs/how-it-works.md)
 
@@ -61,6 +61,8 @@ The basic setup uses SQLite, embedded Qdrant, word-feature vectors, BM25 and loc
 With a configured key, questions, recent chat turns, paper titles and relevant excerpts are sent to Gemini for analysis. RAGAS sends the question, answer and evidence when you request scoring. API usage may incur costs. Clear the key and restart for local excerpts. Keep the key private and never commit `.env` or `data/`.
 
 ### Docker with PostgreSQL and Qdrant
+
+The Dockerfile has two build targets. The default `hosted` image uses compact ONNX models, semantic chunking, cross-encoder reranking and RAGAS. Docker Compose selects the `local` target with PyTorch, PostgreSQL and Qdrant.
 
 Install Docker with Compose. Stop the local app first. The local and Docker databases are separate. Compose reads settings from `.env`. For a new deployment set `POSTGRES_PASSWORD` to a long URL-safe value before creating the volume.
 
