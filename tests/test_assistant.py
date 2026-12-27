@@ -116,6 +116,19 @@ def test_empty_generated_paper_summary_keeps_local_citations(client, papers, mon
     assert result["sections"]["Limitations"].endswith("[2]")
 
 
+def test_wrong_numbers_are_rejected_even_with_valid_citation_ids(monkeypatch):
+    sources = [{"paper_id": "one", "title": "Trial", "page": 1, "text": "We tested 1,000 examples."},
+               {"paper_id": "two", "title": "Other trial", "page": 2, "text": "We tested 500 examples."}]
+    monkeypatch.setattr(config, "API_KEY", "fake")
+    claim = {"text": "The trial tested 500 examples.", "citations": [1]}
+    monkeypatch.setattr(analysis, "gemini_json", lambda *a: {"Answer": [claim]})
+    result = analysis.answer("How many examples?", sources, [])
+    assert result["mode"] == "Local excerpts" and result["warning"]
+    claim["text"] = "The trial tested 1000 examples."
+    result = analysis.answer("How many examples?", sources, [])
+    assert result["mode"] == "Gemini" and result["sections"]["Answer"].endswith("[1]")
+
+
 def test_chat_comparison_covers_both_papers_even_if_model_omits_one(client, papers, monkeypatch):
     ids = [paper["id"] for paper in papers]
     monkeypatch.setattr(config, "API_KEY", "fake")
