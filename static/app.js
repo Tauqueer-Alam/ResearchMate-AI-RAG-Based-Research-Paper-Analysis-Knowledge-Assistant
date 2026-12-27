@@ -1,4 +1,4 @@
-import { $, state, actions, api, icon, button, escapeHTML as esc, menu, modal, form, refresh, go, route, toast } from './ui.js'
+import { $, state, actions, api, icon, button, escapeHTML as esc, menu, modal, form, refresh, go, route, toast, loading } from './ui.js'
 import { library, resetFilters, renderPapers } from './library.js'
 import { chat, compare, analytics } from './research.js?v=4'
 
@@ -14,6 +14,7 @@ for (const el of document.querySelectorAll('[data-icon]')) {
 }
 
 function render() {
+  if (!state.settings.database) return
   const current = pages[route()] ? route() : 'library'
   document.title = pages[current][1] + ' · ResearchMate AI'
   $('#navigation').innerHTML = Object.entries(pages).map(([id, [name, title]]) =>
@@ -74,6 +75,7 @@ function help() {
 
 Object.assign(actions, {
   render, navigate, settings, help,
+  'retry-library': start,
   home: () => navigate('library'),
   close: () => $('#dialog').close(),
   sidebar() {
@@ -134,7 +136,7 @@ $('#search').oninput = () => {
   else renderPapers()
 }
 document.addEventListener('keydown', event => {
-  if ($('#dialog').open || !(event.ctrlKey || event.metaKey)) return
+  if (!state.settings.database || $('#dialog').open || !(event.ctrlKey || event.metaKey)) return
   if (event.key.toLowerCase() === 'k') {
     event.preventDefault()
     $('#search').focus()
@@ -153,7 +155,30 @@ window.addEventListener('hashchange', () => {
   render()
 })
 document.body.classList.toggle('dark', localStorage.theme === 'dark')
-refresh().catch(error => {
-  $('#main').innerHTML = `<div class="empty"><h3>Could not load the library</h3><p>${esc(error.message)}</p>
-    <a href="/">Try again</a></div>`
-})
+
+async function start() {
+  const controls = document.querySelectorAll('#search, .profile, [data-action="settings"], [data-action="new-collection"]')
+  for (const control of controls) control.disabled = true
+  $('#theme').innerHTML = icon(document.body.classList.contains('dark') ? 'Sun' : 'Moon', 20)
+  $('#main').innerHTML = `<div class="empty" role="status">
+    <h3>${loading('Opening your library…')}</h3><p id="connection-note"></p></div>`
+  const note = $('#connection-note')
+  const slow = setTimeout(() => {
+    note.textContent = 'After a period of inactivity, the server can take about a minute to start.'
+  }, 3000)
+  try {
+    await refresh(() => {
+      clearTimeout(slow)
+      note.textContent = 'Waiting for the server. We’ll retry automatically for about a minute.'
+    })
+    for (const control of controls) control.disabled = false
+  } catch (error) {
+    $('#main').innerHTML = `<div class="empty" role="alert">${icon('CircleAlert', 32)}
+      <h3>Could not load the library</h3><p>${esc(error.message)}</p>
+      ${button('retry-library', 'RefreshCw', 'Try again', 'btn primary')}</div>`
+  } finally {
+    clearTimeout(slow)
+  }
+}
+
+start()

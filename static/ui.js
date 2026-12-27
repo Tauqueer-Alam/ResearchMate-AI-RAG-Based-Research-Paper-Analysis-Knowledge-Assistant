@@ -18,8 +18,8 @@ export function button(action, name, label, style = 'btn', id = '') {
   return `<button class="${style}" data-action="${action}" data-id="${id}">${name ? icon(name, 17) : ''}${label}</button>`
 }
 
-export async function api(path, method = 'GET', data) {
-  const options = { method }
+export async function api(path, method = 'GET', data, signal) {
+  const options = { method, signal }
   if (data instanceof FormData) options.body = data
   else if (data) {
     options.headers = { 'Content-Type': 'application/json' }
@@ -29,7 +29,9 @@ export async function api(path, method = 'GET', data) {
   if (!response.ok) {
     const error = await response.json().catch(() => ({}))
     const message = Array.isArray(error.detail) ? error.detail[0].msg : error.detail
-    throw new Error(message || 'The server could not finish this request. Try again.')
+    const failure = new Error(message || 'The server could not finish this request. Try again.')
+    failure.status = response.status
+    throw failure
   }
   return response.json()
 }
@@ -105,8 +107,38 @@ export function go(page) {
   window.scrollTo(0, 0)
 }
 
-export async function refresh() {
-  Object.assign(state, await api('/library'))
+// A sleeping server can return an HTML waiting page or a temporary gateway error.
+// Retry only the initial library read. Never replay an upload, chat or review.
+export async function openLibrary(onRetry) {
+  const deadline = Date.now() + 100_000
+  for (const seconds of [0, 2, 4, 8, 12, 18, 22]) {
+    if (seconds > 0) {
+      const wait = seconds * 1000
+      if (Date.now() + wait >= deadline) break
+      onRetry()
+      await new Promise(resolve => setTimeout(resolve, wait))
+    }
+    const remaining = deadline - Date.now()
+    if (remaining <= 0) break
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), remaining)
+    try {
+      const data = await api('/library', 'GET', undefined, controller.signal)
+      if (data?.settings?.database && Array.isArray(data.papers) && Array.isArray(data.collections)) return data
+    } catch (error) {
+      if (controller.signal.aborted) break
+      if (error.status && error.status < 500 && error.status !== 408) throw error
+      if (!error.status && !(error instanceof TypeError || error instanceof SyntaxError)) throw error
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+  throw new Error('The library is taking too long to respond. Check your connection and try again.')
+}
+
+export async function refresh(onRetry) {
+  const library = onRetry ? await openLibrary(onRetry) : await api('/library')
+  Object.assign(state, library)
   for (const id of state.selected) if (!paper(id)) state.selected.delete(id)
   actions.render()
 }
