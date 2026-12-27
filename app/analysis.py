@@ -25,6 +25,46 @@ def excerpt(text):
     return re.sub(r"\[(\d+)\]", r"［\1］", unicodedata.normalize("NFKC", text))
 
 
+def paper_details(question, papers):
+    """Answer direct bibliographic questions from the library, without guessing."""
+    if len(papers) != 1:
+        return None
+    paper = papers[0]
+    text = " ".join(re.findall(r"\w+", question.lower()))
+    # Recognize a named paper, e.g. "When was Sentence-BERT published?"
+    title = " ".join(re.findall(r"\w+", paper.title.lower().split(":")[0]))
+    if title and len(title) > 3:
+        text = re.sub(r"\b" + re.escape(title) + r"\b", "this paper", text)
+    subject = r"(?:it|this|that|(?:(?:this|the|that) )?(?:paper|study|article|document|pdf))"
+    if re.fullmatch(rf"who (?:wrote|authored|proposed) {subject}|"
+                    rf"(?:who (?:is|are|was|were) (?:the )?)?authors?(?: of {subject})?", text):
+        if not paper.authors:
+            return None
+        answer = "Listed authors: " + paper.authors
+    elif re.fullmatch(rf"(?:when|(?:in )?what year) (?:was|is) {subject} (?:published|released)|"
+                      rf"when (?:did )?{subject} (?:was )?(?:come out|came out|came|published|released)|"
+                      rf"(?:what is )?(?:the )?publication year(?: of {subject})?", text):
+        if not paper.year:
+            return None
+        if getattr(paper, "sample", None):
+            answer = f"Publication year: {paper.year}."
+        else:
+            # The importer can only read the file creation date. Users can edit the year.
+            answer = f"The library lists {paper.year}. This may be the PDF creation year."
+    elif re.fullmatch(rf"(?:what is (?:the )?)?title(?: of {subject})?", text):
+        answer = "Title: " + paper.title
+    elif re.fullmatch(rf"how many pages (?:does {subject} have|(?:are )?in {subject})", text):
+        answer = f"This PDF has {paper.pages} pages."
+    else:
+        return None
+
+    # Metadata is a library record, not a quotation from the first page.
+    source_info = {"paper_id": paper.id, "title": paper.title, "page": 1,
+                   "kind": "metadata", "text": answer}
+    return {"mode": "Library details", "sections": {"Answer": excerpt(answer) + " [1]"},
+            "sources": [source_info]}
+
+
 def gemini_json(instructions, content):
     """Both generation and evaluation use Google's JSON chat endpoint."""
     messages = [{"role": "system", "content": instructions}, {"role": "user", "content": content}]
@@ -65,19 +105,21 @@ def generate(task, headings, sources, history=None):
     )
     evidence = []
     for i, passage in enumerate(sources, 1):
-        item = {"id": i, "paper": passage["title"], "text": passage["text"]}
+        item = {"id": i, "paper": passage["title"], "page": passage["page"], "text": passage["text"]}
         if "section" in passage:
-            item.update(section=passage["section"], page=passage["page"])
+            item["section"] = passage["section"]
         evidence.append(item)
     content = json.dumps({"task": task, "history": history or [], "evidence": evidence})
     result = gemini_json(instructions, content)
     sections = {}
     for heading in headings:
         lines = []
+        if not isinstance(result[heading], list):
+            raise ValueError("Expected a list of claims")
         for claim in result[heading]:
             text = claim["text"].strip()
             ids = claim["citations"]
-            if not ids or not all(type(i) is int and 1 <= i <= len(sources) for i in ids):
+            if not isinstance(ids, list) or not ids or not all(type(i) is int and 1 <= i <= len(sources) for i in ids):
                 raise ValueError("Invalid citation")
             if any(sources[i - 1].get("section", heading) != heading for i in ids):
                 raise ValueError("Citation belongs to a different section")
@@ -155,6 +197,7 @@ def extract_sections(paper):
                 continue
             candidates.append((chunk, unicodedata.normalize("NFKC", text)))
     sections, sources, used = {}, [], set()
+    citation_ids = {}
     for heading, pattern in SECTIONS.items():
         ranked = []
         for chunk, sentence in candidates:
@@ -188,8 +231,11 @@ def extract_sections(paper):
         if ranked:
             _, chunk, sentence = ranked[0]
             used.add(sentence)
-            sources.append(source(chunk, paper.title, chunk.text))
-            sections[heading] = f"{excerpt(sentence)} [{len(sources)}]"
+            # Two findings from the same passage should share a single link.
+            if chunk.position not in citation_ids:
+                sources.append(source(chunk, paper.title, chunk.text))
+                citation_ids[chunk.position] = len(sources)
+            sections[heading] = f"{excerpt(sentence)} [{citation_ids[chunk.position]}]"
         else:
             sections[heading] = MISSING
     if not sources:
@@ -200,10 +246,29 @@ def extract_sections(paper):
 
 def summarize(paper):
     sections, evidence = extract_sections(paper)
-    return answer_with_fallback("Summarize this paper under the requested headings.", sections, evidence)
+    if all(body == MISSING for body in sections.values()):
+        # Notes and reports often have no research-specific headings.
+        from . import overview
+        return overview.summarize([paper], "Summarize this document.")
+    result = answer_with_fallback("Summarize this paper under the requested headings.", sections, evidence)
+    if all(body == MISSING for body in result["sections"].values()):
+        result.update(mode="Local excerpts", sections=sections,
+                      warning="Gemini returned an empty summary. Showing cited excerpts instead.")
+    return result
 
 
-def compare(papers):
+def is_comparison(question):
+    """Detect comparisons of documents, leaving topic questions to search."""
+    text = " ".join(re.findall(r"\w+", question.lower()))
+    if re.search(r"\b(papers|documents|studies|pdfs|articles)\b", text):
+        return bool(re.search(r"\b(compare|contrast|differ|different|similar|similarities|differences)\b", text))
+    return bool(re.fullmatch(
+        r"(?:(?:please )?(?:compare|contrast)(?: (?:the |their )?(?:them|both|these|methods|methodologies|results|findings))?"
+        r"|(?:what are (?:the )?)?(?:similarities and differences|differences and similarities)"
+        r"|how do (?:they|these) differ)", text))
+
+
+def compare(papers, question=""):
     """Return aligned rows for reading, with an additional cross-paper synthesis."""
     rows, sources, counts, refs = [], [], [], []
     for paper in papers:
@@ -226,13 +291,31 @@ def compare(papers):
     for i, paper in enumerate(papers):
         others = set().union(*(set(c) for j, c in enumerate(counts) if j != i))
         terms = [w for w, _ in counts[i].most_common() if w not in others][:4]
-        unique.append(f"{paper.title}: {', '.join(terms) or 'No distinctive terms'} {refs[i]}")
+        # A short description is more useful than a keyword list alone.
+        details = [line for line in rows[i]["sections"].values() if line != MISSING]
+        if details:
+            unique.append(excerpt(paper.title) + "\n" + " ".join(details))
+        else:
+            unique.append(f"{excerpt(paper.title)}: {', '.join(terms) or 'No distinctive terms'} {refs[i]}")
     local = {
         "Similarities": ("Shared terms in the evidence: " + ", ".join(shared) + " " + " ".join(refs))
                         if shared else "No common keywords found in the excerpts.",
         "Differences": "\n".join(unique),
     }
-    result = answer_with_fallback("Compare objectives, methods, results and limitations across these papers.",
-                                  local, sources)
+    task = "Compare objectives, methods, results and limitations. Include evidence from every selected paper."
+    if question:
+        task += " User request: " + question
+    result = answer_with_fallback(task, local, sources)
+    if result["mode"] == "Gemini":
+        citations = re.findall(r"\[(\d+)\]", " ".join(result["sections"].values()))
+        covered = {sources[int(i) - 1]["paper_id"] for i in citations}
+        if covered != {p.id for p in papers}:
+            result.update(mode="Local excerpts", sections=local,
+                          warning="The generated comparison missed a paper. Showing evidence from each paper.")
+    if question:
+        result["outline"] = result["sections"]
+        answer = "\n\n".join(f"{heading}\n{body}" for heading, body in result["outline"].items())
+        result["sections"] = {"Answer": answer}
+        return result
     result["papers"] = rows
     return result

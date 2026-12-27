@@ -12,11 +12,12 @@ from .schemas import PaperView
 # Unmodified ACL Anthology papers. See output/pdf/README.md for credits and licenses.
 CATALOG = [
     ("D19-1410", "Sentence-BERT: Sentence Embeddings using Siamese BERT-Networks",
-     "Reimers & Gurevych", 2019, "Embeddings", "How does Sentence-BERT speed up similarity search?"),
+     "Nils Reimers and Iryna Gurevych", 2019, "Embeddings", "How does Sentence-BERT speed up similarity search?"),
     ("2020.emnlp-main.550", "Dense Passage Retrieval for Open-Domain Question Answering",
-     "Karpukhin et al.", 2020, "Retrieval", "How does dense passage retrieval compare with BM25?"),
+     "Vladimir Karpukhin, Barlas Oğuz, Sewon Min, Patrick Lewis, Ledell Wu, Sergey Edunov, Danqi Chen and Wen-tau Yih",
+     2020, "Retrieval", "How does dense passage retrieval compare with BM25?"),
     ("2021.eacl-main.74", "Leveraging Passage Retrieval with Generative Models for Open Domain Question Answering",
-     "Izacard & Grave", 2021, "Generation", "How does Fusion-in-Decoder combine multiple passages?"),
+     "Gautier Izacard and Edouard Grave", 2021, "Generation", "How does Fusion-in-Decoder combine multiple passages?"),
 ]
 
 

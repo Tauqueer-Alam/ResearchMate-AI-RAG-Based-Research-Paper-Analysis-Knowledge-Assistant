@@ -2,12 +2,12 @@
 import re
 from collections import defaultdict
 
-from . import analysis
+from . import analysis, focus
 from .retrieval import sentences
 
 
 def is_overview(question):
-    """Keep topic-specific questions such as 'summarize unit 1' in search."""
+    """Only match whole documents. Numbered units and pages have their own scope."""
     text = " ".join(re.findall(r"[a-z0-9]+", question.lower()))
     if re.fullmatch(r"what (?:is|are) (?:this|the|these) (?:pdfs?|papers?|documents?|notes) about", text):
         return True
@@ -45,7 +45,7 @@ def page_groups(pages):
     groups = defaultdict(list)
     heading = ""
     for number, text in pages.items():
-        match = re.search(r"\b(unit|chapter)\s+([IVXLCDM]+|\d+)\b", text[:100], re.I)
+        match = focus.HEADING.search(text[:100])
         if match:
             heading = match[1].title() + " " + match[2].upper()
         groups[heading].append(number)
@@ -144,12 +144,16 @@ def local_points(ids, sources):
     return " ".join(points)
 
 
-def summarize(papers, question):
+def summarize(papers, question, selected_pages=None):
     """Scan the selected documents locally, then make one bounded generation request."""
     sources, local = [], {}
     page_count = 0
     for index, paper in enumerate(papers, 1):
         pages = page_texts(paper)
+        if selected_pages is not None:
+            pages = {n: text for n, text in pages.items() if n in selected_pages[paper.id]}
+        if not pages:
+            continue
         page_count += len(pages)
         groups = page_groups(pages) if len(papers) == 1 else {f"Document {index}": list(pages)}
         for heading, numbers in groups.items():

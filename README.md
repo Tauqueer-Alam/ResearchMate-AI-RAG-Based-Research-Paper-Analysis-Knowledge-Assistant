@@ -31,9 +31,9 @@ You can also use `.\start.ps1`. Leave the terminal open while using the app. Pre
 ## Try the five main features
 
 1. **Library** — Upload up to 15 PDFs per batch. Select a collection during upload. Click a title for its details or use the row menu to correct metadata. Search matches titles, authors, years, collections, filenames and phrases within passages.
-2. **Research Chat** — Select one or more checkboxes and click **Ask AI**. Try “Summarize the whole PDF” to get a cited overview organized by units, chapters or page ranges. For a focused question, try “What BLEU score did the Transformer achieve on English-to-German translation?” with the sample Transformer paper. Click a numbered source to open the PDF. **Sources** displays the excerpts supporting the answer. The last four turns can inform follow-ups.
-3. **Summary** — Open a title and choose **Summarize**. Review the objective, methodology, findings and limitations. Check the sources, especially when a paper uses unusual section headings.
-4. **Comparison** — Select two to five papers, choose **Compare**, confirm your selection and click **Compare papers**. Read the evidence side by side. Under the table, Gemini explains similarities and differences. Without Gemini, the app compares vocabulary in the evidence.
+2. **Research Chat** — Select papers and click **Ask AI**. Try “Summarize the whole PDF”, “Explain pages 2–4” or “Summarize Unit 1”. PDF pages start at 1, including the cover. Unit and chapter filters look for numbered headings near the top of each page, including Roman numerals. Click a citation to open the PDF. Expand **Sources** to check the evidence. Answers marked **Library details** use the saved record. For uploads, the year may come from the PDF creation date. You can correct it under **Edit details**.
+3. **Summary** — Open a title and choose **Summarize**. Review the objective, methodology, findings and limitations. If the app finds no matching research sections, it creates a cited overview of the document.
+4. **Comparison** — Select two to five papers and ask “Compare the selected papers” in chat, or open **Compare** for a side-by-side table. If Gemini omits a paper from its citations, the app falls back to local evidence from each paper.
 5. **Analytics** — Click **Select relevant papers** beside a question. Mark every paper that should have been retrieved, including any that were missed. **Run RAGAS** saves all three scores in one request. The app calculates precision and recall from your selections, then asks Gemini to evaluate faithfulness. To keep an existing faithfulness score and avoid an API call, leave the optional manual field blank and click **Save review**.
 
 ## Set up a fresh copy
@@ -76,6 +76,7 @@ Open [ResearchMate](http://127.0.0.1:8000). Compose binds the web port to localh
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest -q
+node --test tests/library-startup.test.mjs
 ```
 
 Tests use temporary SQLite storage, embedded Qdrant, small PDFs generated with PyMuPDF, and simulated model responses. The optional RAGAS test is skipped in the basic setup. Tests never use your key or your research library.

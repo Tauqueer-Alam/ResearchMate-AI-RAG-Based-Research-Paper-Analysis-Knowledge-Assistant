@@ -1,6 +1,6 @@
 import { $, state, actions, api, icon, button, escapeHTML as esc, menu, modal, form, refresh, go, route, toast, loading } from './ui.js'
 import { library, resetFilters, renderPapers } from './library.js'
-import { chat, compare, analytics } from './research.js?v=4'
+import { chat, compare, analytics } from './research.js?v=5'
 
 const pages = {
   library: ['LibraryBig', 'Paper Library', library],
@@ -67,7 +67,7 @@ function help() {
   modal('Help & shortcuts', `<div class="guide">
     ${state.samples.length ? '<h3>Try the sample papers</h3><p>In Paper Library, open Samples. Click a title to read, summarize or chat. Select Compare samples to try a side-by-side analysis. Samples use no upload space.</p>' : ''}
     <h3>Build your library</h3><p>Upload searchable PDFs, up to 25 MB ${state.settings.guest ? 'total' : 'each'}. Click a title to read the paper or create a four-part summary. Use the row menu to edit details or move a paper.</p>
-    <h3>Explore the evidence</h3><p>Select papers with the checkboxes to chat or compare. Click a numbered citation to open its PDF page. Review retrieved excerpts under Sources.</p>
+    <h3>Explore the evidence</h3><p>Try “Summarize Unit 1”, “Explain pages 2–4” or “Compare the selected papers”. Page numbers start with the first PDF page. Click a numbered citation to open its PDF, or expand Sources to read the supporting text.</p>
     <h3>Evaluate an answer</h3><p>Open Analytics, choose Review and label the relevant papers. You can also score how well the sources support the answer.</p>
     <div class="settings"><div>Search papers <kbd>Ctrl K</kbd></div><div>Upload papers <kbd>Ctrl U</kbd></div>
     <div>Close dialog <kbd>Esc</kbd></div></div></div>`)

@@ -18,7 +18,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as Database
 
-from . import analysis, config, metrics, overview, retrieval, samples, schemas
+from . import analysis, config, focus, metrics, overview, retrieval, samples, schemas
 from .database import Base, Chunk, Collection, Paper, Run, Session, Setting, engine, get_db
 from .examples import import_examples
 from .ingest import make_paper
@@ -263,21 +263,39 @@ def delete_paper(key: str, db: DB):
     return {"deleted": key}
 
 
+def answer_question(form, papers, db):
+    pages = focus.select_pages(form.question, papers)
+    compare_papers = pages is None and analysis.is_comparison(form.question)
+    summarize = focus.wants_summary(form.question) if pages is not None else overview.is_overview(form.question)
+    if compare_papers and not 2 <= len(papers) <= 5:
+        raise HTTPException(422, "Use Choose papers to select two to five PDFs for comparison.")
+    if summarize and not form.paper_ids and len(papers) > 1:
+        raise HTTPException(422, "Use Choose papers to select the PDFs you want summarized.")
+
+    if config.PUBLIC_GUESTS:
+        guests.reserve_ai(db)
+    if pages is not None and not any(pages.values()):
+        return {"mode": "Local excerpts", "sections": {"Answer": analysis.MISSING}, "sources": [],
+                "warning": "No readable text matched that page, unit or chapter. Check the PDF page numbers or headings."}
+    if compare_papers:
+        return analysis.compare(papers, form.question)
+    if summarize:
+        return overview.summarize(papers, form.question, pages)
+    details = analysis.paper_details(form.question, papers)
+    if details:
+        return details
+
+    history = [turn.model_dump() for turn in form.history]
+    search = focus.LOCATION.sub(" ", form.question).strip() if pages is not None else form.question
+    sources = retrieval.retrieve(db, app.state.index, papers, search, history, selected_pages=pages)
+    return analysis.answer(form.question, sources, history)
+
+
 @app.post("/api/chat")
 def chat(form: schemas.Chat, db: DB):
     start = perf_counter()
     papers = selected_papers(db, form.paper_ids)
-    whole_document = overview.is_overview(form.question)
-    if whole_document and not form.paper_ids and len(papers) > 1:
-        raise HTTPException(422, "Use Choose papers to select the PDFs you want summarized.")
-    if config.PUBLIC_GUESTS:
-        guests.reserve_ai(db)
-    if whole_document:
-        result = overview.summarize(papers, form.question)
-    else:
-        history = [turn.model_dump() for turn in form.history]
-        sources = retrieval.retrieve(db, app.state.index, papers, form.question, history)
-        result = analysis.answer(form.question, sources, history)
+    result = answer_question(form, papers, db)
     elapsed = round((perf_counter() - start) * 1000)
     run = Run(question=form.question, answer=result["sections"]["Answer"], sources=result["sources"],
               scope=[p.id for p in papers], mode=result["mode"], latency_ms=elapsed)

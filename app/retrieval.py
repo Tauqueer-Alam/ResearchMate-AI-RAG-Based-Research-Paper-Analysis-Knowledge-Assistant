@@ -51,7 +51,9 @@ def remove_chunks(client, chunks):
 def queries(question, history):
     """Expand common research terms and resolve short follow-up questions."""
     follow_up = re.search(r"\b(it|its|they|their|them|these|those|that|also|this|and what)\b", question, re.I)
-    if history and (follow_up or len(words(question)) < 3):
+    # Short standalone questions can switch topic entirely.
+    continuation = re.match(r"^(and\b|what about\b|how about\b|why\W*$|tell me more\b)", question, re.I)
+    if history and (follow_up or continuation):
         question = history[-1]["question"] + " " + question
     variants = [question]
     alternatives = {
@@ -98,12 +100,14 @@ def diverse_results(candidates, scores, limit):
     return chosen
 
 
-def retrieve(db, client, papers, question, history, limit=6):
+def retrieve(db, client, papers, question, history, limit=6, selected_pages=None):
     titles = {p.id: p.title for p in papers}
     # Sample PDFs are shared in memory. Uploaded chunks stay in the scoped database.
     uploads = [p.id for p in papers if not p.id.startswith("sample-")]
     chunks = [c for p in papers if p.id.startswith("sample-") for c in p.chunks]
-    if uploads:
+    if selected_pages is not None:
+        chunks = [c for p in papers for c in p.chunks if c.page in selected_pages[p.id]]
+    elif uploads:
         chunks.extend(db.scalars(select(Chunk).where(Chunk.paper_id.in_(uploads))))
     if not chunks:
         return []
@@ -113,6 +117,9 @@ def retrieve(db, client, papers, question, history, limit=6):
     bm25 = BM25Plus(tokenized, delta=0)
     scope = models.Filter(must=[models.FieldCondition(
         key="paper", match=models.MatchAny(any=list(titles)))])
+    if selected_pages is not None:
+        # Restrict dense search too, so higher-scoring pages cannot crowd out the request.
+        scope = models.Filter(must=[models.HasIdCondition(has_id=[c.id for c in chunks])])
     variants = queries(question, history)
     terms = set(words(" ".join(variants)))
     if not terms:

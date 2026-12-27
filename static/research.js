@@ -17,10 +17,15 @@ function heading(title, info, buttons = '') {
 }
 
 // The server assigns source numbers. Links always point to a page in this library.
+function sourceLabel(source) {
+  const location = source.kind === 'metadata' ? 'Library details' : 'p. ' + source.page
+  return esc(source.title) + ' · ' + location
+}
+
 function cited(text, sources) {
   return esc(text).replace(/\[(\d+)\]/g, (original, n) => {
     const s = sources[n - 1]
-    return s ? `<a class="citation" target="_blank" title="${esc(s.title)} · p. ${s.page}" href="${pdf(s.paper_id, s.page)}">${n}</a>` : original
+    return s ? `<a class="citation" target="_blank" title="${sourceLabel(s)}" href="${pdf(s.paper_id, s.page)}">${n}</a>` : original
   })
 }
 
@@ -28,7 +33,7 @@ function evidence(sources) {
   if (!sources.length) return ''
   return `<details class="sources"><summary>Sources (${sources.length})</summary>
     ${sources.map((s,i) => `<a target="_blank" href="${pdf(s.paper_id, s.page)}">
-      <strong>[${i+1}] ${esc(s.title)} · p. ${s.page} ↗</strong><p>${esc(s.text)}</p></a>`).join('')}</details>`
+      <strong>[${i+1}] ${sourceLabel(s)} ↗</strong><p>${esc(s.text)}</p></a>`).join('')}</details>`
 }
 
 function result(data) {
@@ -82,7 +87,7 @@ export function chat() {
   showTurns()
   const input = $('#composer textarea')
   input.onkeydown = e => {
-    if (e.key === 'Enter' && !e.shiftKey) {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
       e.preventDefault()
       if (!waiting) $('#composer').requestSubmit()
     }
@@ -101,9 +106,12 @@ export function chat() {
       const data = await api('/chat', 'POST', { question, paper_ids: scope, history })
       conversation.at(-1).data = data
     } catch (error) {
-      toast(error.message)
       conversation.pop()
-      input.value = question
+      if (turns === conversation) {
+        toast(error.message)
+        const draft = $('#composer textarea')
+        if (draft && !draft.value) draft.value = question
+      }
     } finally {
       if (turns === conversation) {
         waiting = false
@@ -119,6 +127,7 @@ function showTurns() {
   const sample = scope.length === 1 && paper(scope[0])?.sample
   const examples = [sample?.question || (scope.length ? overview : 'What methods do the authors propose?'),
     sample ? overview : 'What are the main findings?', 'Which limitations are discussed?']
+  if (scope.length >= 2 && scope.length <= 5) examples[1] = 'Compare the selected papers'
   box.innerHTML = turns.length ? turns.map(t => `<div class="question">${esc(t.question)}</div>
     <article>${t.data ? result(t.data) : loading('Finding relevant passages…')}</article>`).join('') :
     `<div class="welcome"><span>${icon('Sparkles',30)}</span><h2>Ask your papers a question</h2>
@@ -216,7 +225,12 @@ export async function analytics() {
       <div class="table-scroll"><table class="runs"><thead><tr><th>Question</th><th>Precision</th><th>Recall</th><th>Faithfulness</th><th>Latency</th><th></th></tr></thead>
       <tbody>${runs.map(questionRow).join('')}</tbody></table></div>`
     plot(data.chart)
-  } catch (error) { toast(error.message) }
+  } catch (error) {
+    if (route() === 'analytics') {
+      $('#main').innerHTML = title + empty('Could not load analytics', esc(error.message),
+        button('render', 'RefreshCw', 'Try again'))
+    }
+  }
 }
 
 // Preview the same distinct-paper calculation as app/metrics.py before saving.
@@ -238,7 +252,7 @@ function previewRetrieval(run, form) {
 
 function review(id) {
   const r = runs.find(row => row.id === id)
-  const canJudge = state.settings.ragas && r.sources.length
+  const canJudge = state.settings.ragas && r.sources.length && r.answer !== 'No clear evidence found in the selected passages.'
   form('Review answer', `<h3>${esc(r.question)}</h3><p>${cited(r.answer,r.sources)}</p>${evidence(r.sources)}
     <fieldset><legend>Which papers should have been retrieved?</legend>
     <small>Include any relevant papers the search missed.</small>
